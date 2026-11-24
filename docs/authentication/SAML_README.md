@@ -77,7 +77,7 @@ Assigns only the specified tenants to the SAML user.
 
 ```json
 {"tenants": "default"}
-
+```
 ## Example Configuration
 
 ```yaml

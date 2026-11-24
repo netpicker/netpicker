@@ -49,9 +49,34 @@ The SAML configuration is defined in the `docker-compose.override.yml` file as a
 
 ### Other Settings
 
-| Parameter | Description                                                  |
-| --------- | ------------------------------------------------------------ |
-| `tenant`  | The default tenant to assign to users authenticated via SAML |
+| Parameter | Description |
+| --------- | ----------- |
+| `tenants` | Optional. Specifies the tenants assigned to SAML users. Accepts `"*"`, a single tenant name, or a list of tenant names. Tenant membership is synchronized on every successful SAML login when one of these values is configured. |
+
+### Tenant Assignment
+
+The `tenants` parameter replaces the previous `tenant` parameter. Use one of the following configurations:
+
+**All tenants**
+
+```json
+{"tenants": "*"}
+```
+
+Assigns all existing tenants to the SAML user. Newly created tenants are automatically assigned the next time the user logs in via SAML. Use this option only when users should have membership in every tenant, including tenants created in the future.
+
+**Specific tenants**
+
+```json
+{"tenants": ["default", "abc"]}
+```
+
+Assigns only the specified tenants to the SAML user.
+
+**Single tenant**
+
+```json
+{"tenants": "default"}
 
 ## Example Configuration
 

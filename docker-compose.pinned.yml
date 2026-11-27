@@ -3,11 +3,11 @@ x-config-s3: &config_s3
   S3_SECRET_ACCESS_KEY: "minio-S3cret-key.!"
 
 x-api: &api_common_no_deps
-  image: "netpicker/api:2.8.2"
+  image: "netpicker/api:2.8.3"
 
   environment:
     COMPOSE_PROJECT_NAME: "${COMPOSE_PROJECT_NAME}"
-    alembic_version: "3745227835c3"
+    alembic_version: "0897bbf99af4"
     CLI_PROXY_HOST: agent
     LOG_LEVEL: INFO
     UVICORN_ROOT_PATH: /
@@ -42,7 +42,7 @@ x-api-deps: &api_common
 services:
   agent:
     hostname: agent
-    image: "netpicker/agent:2.8.2"
+    image: "netpicker/agent:2.8.3"
     container_name: agent
     labels:
       netpicker.io: service
@@ -169,7 +169,7 @@ services:
         condition: service_healthy
 
   frontend:
-    image: "netpicker/tester-frontend:2.8.2"
+    image: "netpicker/tester-frontend:2.8.3"
     container_name: frontend
     labels:
       netpicker.io: service
@@ -189,7 +189,7 @@ services:
       - api
 
   gitd:
-    image: "netpicker/gitd:2.8.2"
+    image: "netpicker/gitd:2.8.3"
     container_name: gitd
     labels:
       netpicker.io: service
@@ -205,7 +205,7 @@ services:
       interval: 30s
 
   gitdctrl:
-    image: "netpicker/gitdctrl:2.8.2"
+    image: "netpicker/gitdctrl:2.8.3"
     container_name: gitdctrl
     labels:
       netpicker.io: service
@@ -219,7 +219,7 @@ services:
     restart: always
 
   kibbitzer:
-    image: "netpicker/kibbitzer:2.8.2"
+    image: "netpicker/kibbitzer:2.8.3"
     container_name: kibbitzer
     labels:
       netpicker.io: service
@@ -271,7 +271,7 @@ services:
       start_period: 5s
 
   redis:
-    image: redis:7-alpine3.21
+    image: redis:7-alpine3.22
     container_name: redis
     labels:
       netpicker.io: service
@@ -300,7 +300,7 @@ services:
       start_period: 10s
 
   syslog-ng:
-    image: "netpicker/syslog-ng:2.8.2"
+    image: "netpicker/syslog-ng:2.8.3"
     container_name: syslog-ng
     labels:
       netpicker.io: service

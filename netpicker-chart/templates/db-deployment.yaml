@@ -27,6 +27,10 @@ spec:
           image: {{ include "netpicker.image" (dict "global" .Values.global "image" .Values.images.db) }}
           imagePullPolicy: {{ .Values.images.db.pullPolicy }}
           env:
+            # PG18+ images default PGDATA to /var/lib/postgresql/18/docker and refuse
+            # to start when /var/lib/postgresql/data is a mount; keep the existing layout.
+            - name: PGDATA
+              value: /var/lib/postgresql/data
             - name: POSTGRES_PASSWORD
               valueFrom:
                 secretKeyRef:
@@ -38,7 +42,7 @@ spec:
               protocol: TCP
           volumeMounts:
             - name: data
-              mountPath: /var/lib/postgresql/18/data
+              mountPath: /var/lib/postgresql/data
           livenessProbe:
             exec:
               command:

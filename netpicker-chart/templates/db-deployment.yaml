@@ -38,7 +38,9 @@ spec:
               protocol: TCP
           volumeMounts:
             - name: data
-              mountPath: /var/lib/postgresql/18/data
+              # postgres 18 image: PGDATA=/var/lib/postgresql/18/docker, so
+              # mount the parent; a mount at .../18/data stays empty.
+              mountPath: /var/lib/postgresql
           livenessProbe:
             exec:
               command:

@@ -127,7 +127,7 @@ db:
 # API configuration
 api:
   enabled: true
-  alembicVersion: "0897bbf99af4"
+  alembicVersion: "c3d9a1f2b7e4"
   dbPassword: netpicker
   cliProxyHost: "agent"
   logLevel: "INFO"

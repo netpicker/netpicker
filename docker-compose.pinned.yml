@@ -7,7 +7,7 @@ x-api: &api_common_no_deps
 
   environment:
     COMPOSE_PROJECT_NAME: "${COMPOSE_PROJECT_NAME}"
-    alembic_version: "0897bbf99af4"
+    alembic_version: "c3d9a1f2b7e4"
     CLI_PROXY_HOST: agent
     LOG_LEVEL: INFO
     UVICORN_ROOT_PATH: /

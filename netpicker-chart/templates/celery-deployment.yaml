@@ -54,16 +54,20 @@ spec:
                 secretKeyRef:
                   name: {{ .Values.global.secretConfig | default "default" }}
                   key: JWT_SECRET
+            - name: S3_ACCESS_KEY_ID
+              value: {{ .Values.minio.root_user | quote }}
+            - name: S3_SECRET_ACCESS_KEY
+              valueFrom:
+                secretKeyRef:
+                  name: {{ .Values.global.secretConfig | default "default" }}
+                  key: MINIO_ROOT_PASSWORD
           volumeMounts:
             - name: policy-data
               mountPath: /data
           livenessProbe:
             exec:
               command:
-                - /usr/local/bin/celery
-                - inspect
-                - ping
-                - --timeout=3
+                - /celery-health
             initialDelaySeconds: 15
             periodSeconds: 120
             timeoutSeconds: 12

@@ -1,0 +1,26 @@
+#!/usr/bin/env bash
+# Fake curl for the update.sh tests: plays Docker Hub.
+#   FAKE_HUB=down            every request fails (no connection)
+#   $STUB_DIR/hub            lines repo:tag|sha256:digest of the images on the hub
+#   FAKE_RATE_REMAINING      the ratelimit-remaining header (default 100)
+[ -z "$STUB_LOG" ] || echo "curl $*" >>"$STUB_LOG"
+url=
+for a in "$@"; do case "$a" in https://*) url=$a ;; esac; done
+[ "${FAKE_HUB:-up}" != down ] || { echo "curl: (6) Could not resolve host" >&2; exit 6; }
+case "$url" in
+    https://auth.docker.io/token*)
+        echo '{"token": "fake-token", "expires_in": 300}'
+        ;;
+    https://registry-1.docker.io/v2/*/manifests/*)
+        path=${url#https://registry-1.docker.io/v2/}
+        repo=${path%/manifests/*}
+        tag=${path##*/manifests/}
+        repo=${repo#library/}
+        digest=$(awk -F'|' -v k="$repo:$tag" '$1 == k { print $2; exit }' "$STUB_DIR/hub" 2>/dev/null)
+        [ -n "$digest" ] || { echo "curl: (22) The requested URL returned error: 404" >&2; exit 22; }
+        printf 'HTTP/1.1 200 OK\r\n'
+        printf 'docker-content-digest: %s\r\n' "$digest"
+        printf 'ratelimit-remaining: %s;w=21600\r\n' "${FAKE_RATE_REMAINING:-100}"
+        ;;
+    *) echo "curl: (7) Failed to connect" >&2; exit 7 ;;
+esac

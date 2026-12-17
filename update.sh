@@ -92,7 +92,7 @@ while [ $# -gt 0 ]; do
     shift
 done
 
-DIR=$(cd "$(dirname "$0")" && pwd)
+DIR=$(cd "$(dirname "${BASH_SOURCE[0]:-$0}")" && pwd)
 DIR_P=$(cd "$DIR" && pwd -P)
 cd "$DIR" || exit 3
 
@@ -118,8 +118,8 @@ if [ "$COLOR" = auto ] && [ -t 1 ] && [ -z "${NO_COLOR:-}" ]; then
     COLOR=yes
 fi
 if [ "$COLOR" = yes ]; then
-    C_RED="$ESC[31m" C_GREEN="$ESC[32m" C_YELLOW="$ESC[33m" C_CYAN="$ESC[36m"
-    C_BOLD="$ESC[1m" C_DIM="$ESC[2m" C_RESET="$ESC[0m"
+    C_RED="${ESC}[31m" C_GREEN="${ESC}[32m" C_YELLOW="${ESC}[33m" C_CYAN="${ESC}[36m"
+    C_BOLD="${ESC}[1m" C_DIM="${ESC}[2m" C_RESET="${ESC}[0m"
 else
     C_RED= C_GREEN= C_YELLOW= C_CYAN= C_BOLD= C_DIM= C_RESET=
 fi
@@ -215,7 +215,10 @@ ver_ge() {
 # helpers
 
 WORK=$(mktemp -d "${TMPDIR:-/tmp}/netpicker-update.XXXXXX") || die "cannot create a temporary directory"
-trap 'rm -rf "$WORK"' EXIT
+# the tests source this script (test/*.bats): no main and no trap then
+SOURCED=0
+(return 0 2>/dev/null) && SOURCED=1
+[ $SOURCED -eq 1 ] || trap 'rm -rf "$WORK"' EXIT
 
 # git on the repo; GIT_PROBE points at a git dir outside of $DIR while a
 # directory that is not a git clone is only checked (see check_repo)
@@ -1289,8 +1292,9 @@ check_images() {
         id=$(docker image inspect -f '{{.Id}}' "$img" 2>/dev/null)
         remote=
         if [ $reach -eq 1 ]; then
-            remote=$(registry_digest "$img")
-            case $? in 2) reach=0; remote= ;; esac
+            # not in $(...): registry_digest sets RATE_REMAINING
+            registry_digest "$img" >"$WORK/digest"
+            case $? in 2) reach=0; remote= ;; *) remote=$(cat "$WORK/digest") ;; esac
         fi
         if [ -z "$id" ]; then
             stale="$stale $img(not pulled yet)"
@@ -1871,4 +1875,4 @@ finish() {
     exit 0
 }
 
-main
+[ $SOURCED -eq 1 ] || main

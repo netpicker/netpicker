@@ -1,0 +1,19 @@
+name: update.sh tests
+
+on:
+  push:
+    paths: [update.sh, test/**, .github/workflows/update-sh-tests.yml]
+  pull_request:
+    paths: [update.sh, test/**, .github/workflows/update-sh-tests.yml]
+
+jobs:
+  bats:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Install bats, shellcheck and PyYAML
+        run: sudo apt-get update -q && sudo apt-get install -y -q bats shellcheck python3-yaml
+      - name: shellcheck
+        run: shellcheck -S error update.sh test/test_helper.bash test/stubs/curl test/stubs/df
+      - name: bats
+        run: bats test/

@@ -1,0 +1,388 @@
+#!/usr/bin/env python3
+"""Fake docker for the update.sh tests.
+
+Every call is appended to $STUB_LOG. What it answers comes from files in
+$STUB_DIR, which the tests write (see test_helper.bash):
+
+  containers    id|project|working_dir|config_files|service|state|image|image_id|name
+  images        ref|id|size|repo_digest
+  volumes       one volume name per line
+  frontend.html what 'docker exec <frontend> wget http://127.0.0.1/' prints
+  system-df     what 'docker system df -v' prints
+  info.err      when present: 'docker info' fails with this text on stderr
+
+and from environment variables:
+
+  FAKE_COMPOSE_VERSION  'docker compose version --short' (default 2.29.1;
+                        'none' when the plugin is missing)
+  FAKE_SOCKET_GID       group of the docker socket as a container sees it
+  FAKE_ALEMBIC_HEAD     what 'alembic heads' prints in the api image
+  FAKE_DOCKER_ROOT      'docker info -f {{.DockerRootDir}}'
+
+'docker compose config' really reads the compose files: it merges them with
+PyYAML, interpolates ${VAR:-default} from the environment and .env, and
+normalizes the syntax the way Docker Compose does as far as update.sh needs
+it (environment as a map, volumes in the long syntax).
+"""
+import json
+import os
+import re
+import sys
+
+STUB_DIR = os.environ.get("STUB_DIR", ".")
+args = sys.argv[1:]
+
+if os.environ.get("STUB_LOG"):
+    with open(os.environ["STUB_LOG"], "a") as f:
+        f.write("docker " + " ".join(args) + "\n")
+
+
+def rows(name, n):
+    try:
+        with open(os.path.join(STUB_DIR, name)) as f:
+            out = []
+            for line in f:
+                line = line.rstrip("\n")
+                if line:
+                    out.append((line.split("|") + [""] * n)[:n])
+            return out
+    except FileNotFoundError:
+        return []
+
+
+def read(name):
+    try:
+        with open(os.path.join(STUB_DIR, name)) as f:
+            return f.read()
+    except FileNotFoundError:
+        return None
+
+
+def opt(name, argv, many=False):
+    """Values of an option like --filter X or --filter=X."""
+    vals = []
+    i = 0
+    while i < len(argv):
+        a = argv[i]
+        if a == name and i + 1 < len(argv):
+            vals.append(argv[i + 1])
+            i += 2
+            continue
+        if a.startswith(name + "="):
+            vals.append(a[len(name) + 1:])
+        i += 1
+    return vals if many else (vals[-1] if vals else None)
+
+
+CONTAINER = ["id", "project", "working_dir", "config_files", "service", "state", "image", "image_id", "name"]
+
+
+def containers():
+    return [dict(zip(CONTAINER, r)) for r in rows("containers", len(CONTAINER))]
+
+
+LABELS = {
+    "com.docker.compose.project": "project",
+    "com.docker.compose.project.working_dir": "working_dir",
+    "com.docker.compose.project.config_files": "config_files",
+    "com.docker.compose.service": "service",
+}
+
+
+def render(fmt, c):
+    def label(m):
+        key = LABELS.get(m.group(1))
+        return c.get(key, "") if key else ""
+
+    out = re.sub(r'\{\{\s*\.Label\s+"([^"]+)"\s*\}\}', label, fmt)
+    for k, v in (("State", "state"), ("Names", "name"), ("Image", "image"), ("ID", "id")):
+        out = out.replace("{{.%s}}" % k, c.get(v, ""))
+    return out
+
+
+def docker_ps(argv):
+    out = []
+    for c in containers():
+        ok = True
+        for flt in opt("--filter", argv, many=True):
+            if not flt.startswith("label="):
+                continue
+            k, _, v = flt[len("label="):].partition("=")
+            key = LABELS.get(k)
+            if key is None or c.get(key) != v:
+                ok = False
+        if not ok:
+            continue
+        if "-a" not in argv and c["state"] != "running":
+            continue
+        if "-q" in argv:
+            out.append(c["id"])
+        else:
+            out.append(render(opt("--format", argv) or "{{.ID}}", c))
+    for line in out:
+        print(line)
+    return 0
+
+
+def images():
+    return {r[0]: {"id": r[1], "size": r[2], "digest": r[3]} for r in rows("images", 4)}
+
+
+def image_inspect(argv):
+    fmt = opt("-f", argv) or opt("--format", argv)
+    refs = [a for a in argv if not a.startswith("-") and a != fmt]
+    imgs = images()
+    for ref in refs:
+        img = imgs.get(ref)
+        if img is None:
+            print("Error: No such image: " + ref, file=sys.stderr)
+            return 1
+        if fmt is None:
+            print(json.dumps([{"Id": img["id"]}]))
+        elif "RepoDigests" in fmt:
+            if img["digest"]:
+                print(ref.split(":")[0].split("@")[0] + "@" + img["digest"])
+        elif ".Size" in fmt:
+            print(img["size"] or "0")
+        else:
+            print(img["id"])
+    return 0
+
+
+# ---------------------------------------------------------------------------
+# docker compose
+
+
+class Reset(object):
+    pass
+
+
+class Override(list):
+    pass
+
+
+def load_yaml(path):
+    import yaml
+
+    class Loader(yaml.SafeLoader):
+        pass
+
+    Loader.add_constructor("!reset", lambda l, n: Reset())
+    Loader.add_constructor("!override", lambda l, n: Override(l.construct_sequence(n, deep=True)))
+    with open(path) as f:
+        return yaml.load(f, Loader=Loader) or {}
+
+
+def dotenv(project_dir):
+    env = {}
+    try:
+        with open(os.path.join(project_dir, ".env")) as f:
+            for line in f:
+                line = line.strip()
+                if line and not line.startswith("#") and "=" in line:
+                    k, _, v = line.partition("=")
+                    env[k.strip()] = v.strip().strip("\"'")
+    except FileNotFoundError:
+        pass
+    env.update(os.environ)
+    return env
+
+
+def interpolate(v, env):
+    if isinstance(v, str):
+        def sub(m):
+            name, op, default = m.group(1), m.group(2), m.group(3) or ""
+            val = env.get(name)
+            if op == ":-":
+                return val if val else default
+            if op == "-":
+                return val if val is not None else default
+            return val or ""
+        return re.sub(r"\$\{([A-Za-z_][A-Za-z0-9_]*)(?:(:?-)([^}]*))?\}", sub, v)
+    if isinstance(v, dict):
+        return {k: interpolate(x, env) for k, x in v.items()}
+    if isinstance(v, Override):
+        return Override(interpolate(x, env) for x in v)
+    if isinstance(v, list):
+        return [interpolate(x, env) for x in v]
+    return v
+
+
+REPLACED = ("command", "entrypoint", "test")
+
+
+def merge(a, b, key=None):
+    if isinstance(b, Reset):
+        return None
+    if isinstance(b, Override):
+        return list(b)
+    if isinstance(a, dict) and isinstance(b, dict):
+        out = dict(a)
+        for k, v in b.items():
+            if isinstance(v, Reset):
+                out.pop(k, None)
+            else:
+                out[k] = merge(a[k], v, k) if k in a else (list(v) if isinstance(v, Override) else v)
+        return out
+    if isinstance(a, list) and isinstance(b, list) and key not in REPLACED:
+        return a + [x for x in b if x not in a]
+    return b
+
+
+def norm_service(s, project_dir):
+    s = dict(s)
+    env = s.get("environment")
+    if isinstance(env, list):
+        s["environment"] = dict(e.split("=", 1) if "=" in e else (e, None) for e in env)
+    if isinstance(s.get("environment"), dict):
+        s["environment"] = {k: (None if v is None else str(v)) for k, v in s["environment"].items()}
+    vols = []
+    for v in s.get("volumes") or []:
+        if isinstance(v, str):
+            parts = v.split(":")
+            src, tgt = parts[0], parts[1] if len(parts) > 1 else parts[0]
+            if src.startswith((".", "/", "~")):
+                src = os.path.normpath(os.path.join(project_dir, src)) if src.startswith(".") else src
+                v = {"type": "bind", "source": src, "target": tgt}
+            else:
+                v = {"type": "volume", "source": src, "target": tgt}
+            if len(parts) > 2 and parts[2] == "ro":
+                v["read_only"] = True
+        vols.append(v)
+    if "volumes" in s:
+        s["volumes"] = vols
+    if "group_add" in s:
+        s["group_add"] = [str(g) for g in s["group_add"]]
+    return s
+
+
+def compose_config(files, project_dir):
+    if not files:
+        for name in ("docker-compose.yml", "docker-compose.override.yml"):
+            p = os.path.join(project_dir, name)
+            if os.path.exists(p):
+                files.append(p)
+    c = {}
+    for f in files:
+        if not os.path.exists(f):
+            raise SystemExit("open %s: no such file or directory" % f)
+        c = merge(c, load_yaml(f))
+    c = interpolate(c, dotenv(project_dir))
+    c = {k: v for k, v in c.items() if not k.startswith("x-")}
+    c["services"] = {n: norm_service(s or {}, project_dir) for n, s in (c.get("services") or {}).items()}
+    return c
+
+
+def compose(argv):
+    if argv[:2] == ["version", "--short"] or argv[:1] == ["version"]:
+        v = os.environ.get("FAKE_COMPOSE_VERSION", "2.29.1")
+        if v == "none":
+            print("docker: 'compose' is not a docker command.", file=sys.stderr)
+            return 1
+        print(v)
+        return 0
+    files, project_dir, rest = [], os.getcwd(), []
+    i = 0
+    while i < len(argv):
+        a = argv[i]
+        if a == "-f":
+            files.append(argv[i + 1])
+            i += 2
+        elif a == "--project-directory":
+            project_dir = argv[i + 1]
+            i += 2
+        elif a == "-p":
+            i += 2
+        else:
+            rest.append(a)
+            i += 1
+    if not rest:
+        return 0
+    if rest[0] == "config":
+        try:
+            c = compose_config(files, project_dir)
+        except SystemExit as e:
+            print(e, file=sys.stderr)
+            return 1
+        except Exception as e:  # a YAML error
+            print("yaml: %s" % e, file=sys.stderr)
+            return 1
+        if "--services" in rest:
+            for s in c["services"]:
+                print(s)
+        elif "-q" in rest:
+            pass
+        else:
+            print(json.dumps(c))
+        return 0
+    # ps, pull, up, down, exec, logs: nothing runs in the tests
+    return 0
+
+
+# ---------------------------------------------------------------------------
+
+
+def main():
+    if not args:
+        return 0
+    cmd, rest = args[0], args[1:]
+    if cmd == "info":
+        err = read("info.err")
+        if err is not None:
+            sys.stderr.write(err)
+            return 1
+        fmt = opt("-f", rest) or ""
+        if "DockerRootDir" in fmt:
+            print(os.environ.get("FAKE_DOCKER_ROOT", ""))
+        return 0
+    if cmd == "version":
+        print("27.3.1")
+        return 0
+    if cmd == "compose":
+        return compose(rest)
+    if cmd == "ps":
+        return docker_ps(rest)
+    if cmd == "image" and rest[:1] == ["inspect"]:
+        return image_inspect(rest[1:])
+    if cmd == "image" and rest[:1] == ["ls"]:
+        for ref in images():
+            print(ref)
+        return 0
+    if cmd == "inspect":
+        cid = rest[-1]
+        for c in containers():
+            if c["id"] == cid:
+                print(c["image_id"])
+                return 0
+        return 1
+    if cmd == "volume" and rest[:1] == ["ls"]:
+        sys.stdout.write(read("volumes") or "")
+        return 0
+    if cmd == "system" and rest[:1] == ["df"]:
+        sys.stdout.write(read("system-df") or "")
+        return 0
+    if cmd == "exec":
+        html = read("frontend.html")
+        if html is None:
+            return 1
+        sys.stdout.write(html)
+        return 0
+    if cmd == "run":
+        joined = " ".join(rest)
+        if "stat" in rest and "/docker.sock" in joined:
+            gid = os.environ.get("FAKE_SOCKET_GID")
+            if not gid:
+                return 1
+            print(gid)
+            return 0
+        if "alembic heads" in joined:
+            head = os.environ.get("FAKE_ALEMBIC_HEAD")
+            if head:
+                print("%s (head)" % head)
+            return 0
+        return 0
+    # tag, rmi, pull, ...: succeed
+    return 0
+
+
+sys.exit(main())

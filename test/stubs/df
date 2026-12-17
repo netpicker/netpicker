@@ -1,0 +1,10 @@
+#!/usr/bin/env bash
+# Fake df for the update.sh tests: FAKE_DF_AVAIL (KiB) for every path, or
+# else the real df.
+[ -z "$STUB_LOG" ] || echo "df $*" >>"$STUB_LOG"
+if [ -n "${FAKE_DF_AVAIL:-}" ]; then
+    echo "Filesystem 1024-blocks Used Available Capacity Mounted on"
+    echo "/dev/fake 100000000 1 $FAKE_DF_AVAIL 1% /"
+    exit 0
+fi
+exec /bin/df "$@"

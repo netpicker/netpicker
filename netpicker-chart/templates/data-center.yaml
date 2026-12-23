@@ -146,18 +146,6 @@ spec:
               value: {{ .Values.kibbitzer.logLevel | quote }}
             - name: SHENV_API_URL
               value: {{ .Values.kibbitzer.apiUrl | quote }}
-            - name: SHENV_API_TIMEOUT
-              value: {{ .Values.kibbitzer.apiTimeout | quote }}
-            - name: SHENV_PRIVILEGED_PLATFORMS
-              value: {{ .Values.kibbitzer.privilegedPlatforms | quote }}
-            {{- range $platform, $command := .Values.kibbitzer.showRunCommands }}
-            - name: SHENV_SHOW_RUN_{{ $platform }}
-              value: {{ $command | quote }}
-            {{- end }}
-            {{- range $platform, $command := .Values.kibbitzer.tagShowRunCommands }}
-            - name: SHENV_TAG_SHOW_RUN_{{ $platform }}
-              value: {{ $command | quote }}
-            {{- end }}
           envFrom:
             - configMapRef:
                 name: {{ include "netpicker.fullname" . }}-tag-params

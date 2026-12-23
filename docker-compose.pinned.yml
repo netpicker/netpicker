@@ -3,11 +3,11 @@ x-config-s3: &config_s3
   S3_SECRET_ACCESS_KEY: "minio-S3cret-key.!"
 
 x-api: &api_common_no_deps
-  image: "netpicker/api:2.8.4"
+  image: "netpicker/api:2.8.5-rc"
 
   environment:
     COMPOSE_PROJECT_NAME: "${COMPOSE_PROJECT_NAME}"
-    alembic_version: "d2a7c5e9b1f4"
+    alembic_version: "b7d4e9a2c6f1"
     CLI_PROXY_HOST: agent
     LOG_LEVEL: INFO
     UVICORN_ROOT_PATH: /
@@ -42,7 +42,7 @@ x-api-deps: &api_common
 services:
   agent:
     hostname: agent
-    image: "netpicker/agent:2.8.4"
+    image: "netpicker/agent:2.8.5-rc"
     container_name: agent
     labels:
       netpicker.io: service
@@ -169,7 +169,7 @@ services:
         condition: service_healthy
 
   frontend:
-    image: "netpicker/tester-frontend:2.8.4"
+    image: "netpicker/tester-frontend:2.8.5-rc"
     container_name: frontend
     labels:
       netpicker.io: service
@@ -189,7 +189,7 @@ services:
       - api
 
   gitd:
-    image: "netpicker/gitd:2.8.4"
+    image: "netpicker/gitd:2.8.5-rc"
     container_name: gitd
     labels:
       netpicker.io: service
@@ -205,7 +205,7 @@ services:
       interval: 30s
 
   gitdctrl:
-    image: "netpicker/gitdctrl:2.8.4"
+    image: "netpicker/gitdctrl:2.8.5-rc"
     container_name: gitdctrl
     labels:
       netpicker.io: service
@@ -219,7 +219,7 @@ services:
     restart: always
 
   kibbitzer:
-    image: "netpicker/kibbitzer:2.8.4"
+    image: "netpicker/kibbitzer:2.8.5-rc"
     container_name: kibbitzer
     labels:
       netpicker.io: service
@@ -227,16 +227,6 @@ services:
     environment:
       LOG_LEVEL: INFO
       SHENV_API_URL: http://api:8000
-      SHENV_API_TIMEOUT: 30
-      SHENV_PRIVILEGED_PLATFORMS: "gigamon_gigavue arista_eos"
-      SHENV_SHOW_RUN_aruba_os: "show configuration"
-      SHENV_SHOW_RUN_corvil: "show config"
-      SHENV_SHOW_RUN_gigamon: "show running"
-      SHENV_SHOW_RUN_meinberg: "generate_config_backup && cat /var/tmp/lantime_config.backup"
-      SHENV_SHOW_RUN_mikrotik_routeros: "export"
-      SHENV_SHOW_RUN_nokia_srl: "info"
-      SHENV_SHOW_RUN_paloalto_panos: "show config running"
-      SHENV_TAG_SHOW_RUN_mikrotik_routeros_v7: "export show-sensitive"
     healthcheck:
       test: echo "ping Mac\n" | nc -v 127.0.0.1 9696
       start_period: 15s
@@ -300,7 +290,7 @@ services:
       start_period: 10s
 
   syslog-ng:
-    image: "netpicker/syslog-ng:2.8.4"
+    image: "netpicker/syslog-ng:2.8.5-rc"
     container_name: syslog-ng
     labels:
       netpicker.io: service
